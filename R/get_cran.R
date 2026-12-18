@@ -105,8 +105,8 @@ get_meta_cran_package <- function(
   if (!is.null(cached)) {
     return(cached)
   }
-  meta <- try(pkgsearch::cran_package(package), silent = TRUE)
-  if ("try-error" %in% class(meta)) {
+  meta <- get_cran_description(package)
+  if (is.null(meta)) {
     return(NULL)
   }
   # Authors
@@ -153,4 +153,28 @@ get_meta_cran_package <- function(
   )
   cache_write(key, output)
   return(output)
+}
+
+# Fetch DESCRIPTION fields for a package as a list, or NULL if it isn't found.
+# Reads CRAN directly because pkgsearch (crandb) can lag behind new releases.
+# Archived packages have no DESCRIPTION on CRAN, so pkgsearch is used for them.
+get_cran_description <- function(package) {
+  tmp <- tempfile()
+  on.exit(unlink(tmp))
+  url <- paste0("https://cloud.r-project.org/web/packages/", package, "/DESCRIPTION")
+  meta <- try(
+    {
+      suppressWarnings(utils::download.file(url, tmp, quiet = TRUE))
+      fields <- desc::desc_get(desc::desc_fields(tmp), tmp)
+      # Remove indentation of continuation lines
+      as.list(gsub("\n[ \t]+", "\n", fields))
+    },
+    silent = TRUE
+  )
+  if (!inherits(meta, "try-error")) {
+    meta$date <- meta[["Date/Publication"]]
+    return(meta)
+  }
+  meta <- try(pkgsearch::cran_package(package), silent = TRUE)
+  if (inherits(meta, "try-error")) NULL else meta
 }
